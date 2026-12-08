@@ -1,0 +1,6 @@
+{
+  "name": "NEXORA MARKET",
+  "description": "NEXORA MARKET is a curated global online marketplace connecting shoppers to verified original sellers across electronics, computers, fashion, home, and lifestyle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

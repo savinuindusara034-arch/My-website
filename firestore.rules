@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedEmail() && request.auth.token.email == 'savinuindusara034@gmail.com';
+    }
+
+    function isAllowlistedAdmin() {
+      return isVerifiedEmail()
+        && exists(/databases/$(database)/documents/adminAllowlist/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminAllowlist/$(request.auth.uid)).data.active == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || isAllowlistedAdmin();
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 220 && slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 1000 && url.matches('^https?://.+');
+    }
+
+    function isValidProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'name', 'slug', 'description', 'categoryId', 'brand',
+          'regularPrice', 'salePrice', 'images', 'sellerUrl',
+          'specifications', 'tags', 'availability', 'featured',
+          'isTrending', 'isNewArrival', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'slug', 'description', 'categoryId', 'brand',
+          'regularPrice', 'salePrice', 'images', 'sellerUrl',
+          'specifications', 'tags', 'availability', 'featured',
+          'isTrending', 'isNewArrival', 'createdAt', 'updatedAt'
+        ])
+        && data.id == productId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 200
+        && isValidSlug(data.slug)
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 5000
+        && isValidId(data.categoryId)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 100
+        && data.regularPrice is number && data.regularPrice > 0 && data.regularPrice <= 10000000
+        && (data.salePrice == null || (data.salePrice is number && data.salePrice >= 0 && data.salePrice <= data.regularPrice))
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 10
+        && data.images[0] is string && data.images[0].size() >= 1 && data.images[0].size() <= 2000
+        && isValidHttpUrl(data.sellerUrl)
+        && data.specifications is map && data.specifications.size() <= 30
+        && data.tags is list && data.tags.size() <= 15
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 50))
+        && data.availability in ['in_stock', 'limited', 'out_of_stock', 'preorder']
+        && data.featured is bool
+        && data.isTrending is bool
+        && data.isNewArrival is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'description', 'displayOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'description', 'displayOrder', 'createdAt', 'updatedAt'])
+        && data.id == categoryId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidSlug(data.slug)
+        && data.description is string && data.description.size() <= 500
+        && data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data, settingId) {
+      return data.keys().hasAll([
+          'id', 'siteName', 'tagline', 'announcementText',
+          'supportEmail', 'currency', 'heroSlides', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'siteName', 'tagline', 'announcementText',
+          'supportEmail', 'currency', 'heroSlides', 'updatedAt'
+        ])
+        && data.id == settingId
+        && isValidId(data.id)
+        && data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 100
+        && data.tagline is string && data.tagline.size() >= 2 && data.tagline.size() <= 240
+        && data.announcementText is string && data.announcementText.size() <= 240
+        && data.supportEmail is string && data.supportEmail.size() >= 5 && data.supportEmail.size() <= 160
+        && data.currency in ['USD', 'EUR', 'GBP']
+        && data.heroSlides is list && data.heroSlides.size() <= 5
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAllowlist(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'active', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'active', 'createdAt'])
+        && data.uid == adminId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role in ['owner', 'admin']
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNewsletterSubscriber(data, subscriberId) {
+      return data.keys().hasAll(['id', 'email', 'subscribedAt'])
+        && data.keys().hasOnly(['id', 'email', 'subscribedAt'])
+        && data.id == subscriberId
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 200
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.subscribedAt is timestamp;
+    }
+
+    // Health-check document used on startup
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Products Catalog
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming(), productId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+            || existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming(), productId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'description', 'categoryId', 'brand',
+          'regularPrice', 'salePrice', 'images', 'sellerUrl',
+          'specifications', 'tags', 'availability', 'featured',
+          'isTrending', 'isNewArrival', 'updatedAt'
+        ])
+        && (exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+            || existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId)));
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Product Categories
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming(), categoryId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming(), categoryId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'description', 'displayOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    // Global Site Settings
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && isValidSiteSettings(incoming(), settingId)
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && isValidSiteSettings(incoming(), settingId)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'tagline', 'announcementText',
+          'supportEmail', 'currency', 'heroSlides', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Admin Allowlist (PII Isolated - Admin Only)
+    match /adminAllowlist/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedEmail() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminAllowlist(incoming(), adminId)
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminAllowlist(incoming(), adminId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'active']);
+      allow delete: if isBootstrappedOwner() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    // Newsletter Subscribers (PII Isolated - Write-Only Public, Read Admin Only)
+    match /newsletterSubscribers/{subscriberId} {
+      allow get: if isAdmin() && isValidId(subscriberId);
+      allow list: if isAdmin();
+      allow create: if isValidId(subscriberId)
+        && isValidNewsletterSubscriber(incoming(), subscriberId)
+        && incoming().subscribedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(subscriberId);
+    }
+  }
+}
